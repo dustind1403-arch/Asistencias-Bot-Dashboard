@@ -1,3 +1,4 @@
+
 import os
 import secrets
 from datetime import datetime
@@ -46,8 +47,7 @@ app.config.update(
 DISCORD_API = "https://discord.com/api/v10"
 TIMEZONE = ZoneInfo("America/Bogota")
 
-# Los tokens OAuth se guardan temporalmente en memoria del servidor,
-# no dentro de la cookie del navegador.
+# Tokens OAuth temporales.
 AUTH_TOKENS = {}
 
 
@@ -108,6 +108,7 @@ def get_discord_user():
     token = get_oauth_token()
 
     if not token:
+        app.logger.warning("No se encontró el token OAuth de la sesión.")
         return None
 
     try:
@@ -118,11 +119,16 @@ def get_discord_user():
         )
 
         if response.status_code != 200:
+            app.logger.error(
+                "Discord /users/@me respondió HTTP %s",
+                response.status_code,
+            )
             return None
 
         return response.json()
 
     except requests.RequestException:
+        app.logger.exception("Error conectando con Discord al consultar el usuario.")
         return None
 
 
@@ -133,7 +139,6 @@ def get_discord_user():
 def bot_is_in_guild(guild_id):
     """
     Comprueba que el bot actual esté instalado en el servidor.
-    Se usa el token del bot, nunca el token del usuario.
     """
 
     try:
@@ -145,9 +150,20 @@ def bot_is_in_guild(guild_id):
             timeout=15,
         )
 
+        if response.status_code != 200:
+            app.logger.warning(
+                "Comprobación del bot fallida. Servidor=%s HTTP=%s",
+                guild_id,
+                response.status_code,
+            )
+
         return response.status_code == 200
 
     except requests.RequestException:
+        app.logger.exception(
+            "Error de conexión comprobando el servidor %s",
+            guild_id,
+        )
         return False
 
 
@@ -161,6 +177,7 @@ def get_available_guilds():
     token = get_oauth_token()
 
     if not token:
+        app.logger.warning("No se encontró el token OAuth para consultar servidores.")
         return []
 
     try:
@@ -171,10 +188,21 @@ def get_available_guilds():
         )
 
         if response.status_code != 200:
+            app.logger.error(
+                "Discord /users/@me/guilds respondió HTTP %s",
+                response.status_code,
+            )
             return []
 
         user_guilds = response.json()
+
+        app.logger.info(
+            "Discord devolvió %s servidores para el usuario.",
+            len(user_guilds),
+        )
+
         available = []
+        admin_count = 0
 
         for guild in user_guilds:
             is_owner = guild.get("owner", False)
@@ -189,6 +217,7 @@ def get_available_guilds():
             if not (is_owner or is_admin):
                 continue
 
+            admin_count += 1
             guild_id = str(guild.get("id", ""))
 
             if not guild_id:
@@ -201,15 +230,22 @@ def get_available_guilds():
                     "icon": guild.get("icon"),
                 })
 
+        app.logger.info(
+            "Servidores administrables: %s. "
+            "Servidores disponibles con el bot: %s.",
+            admin_count,
+            len(available),
+        )
+
         return available
 
     except (requests.RequestException, ValueError):
+        app.logger.exception("Error obteniendo los servidores de Discord.")
         return []
 
 
 def get_authorized_guild(guild_id):
     """
-    No acepta un ID de servidor solamente porque venga de la URL.
     Comprueba nuevamente los permisos y que el bot siga instalado.
     """
 
@@ -229,7 +265,7 @@ def get_authorized_guild(guild_id):
 def get_dashboard_data(guild_id):
     """
     Todas las consultas están filtradas por guild_id.
-    Así no se mezclan los registros de diferentes servidores.
+    El Dashboard solamente consulta información.
     """
 
     data = {
@@ -248,7 +284,6 @@ def get_dashboard_data(guild_id):
     try:
         conn = db_connect()
 
-        # Total de asistencias
         row = conn.execute(
             """
             SELECT COUNT(*) AS total
@@ -260,7 +295,6 @@ def get_dashboard_data(guild_id):
 
         data["total_asistencias"] = row["total"]
 
-        # Total de ausencias
         row = conn.execute(
             """
             SELECT COUNT(*) AS total
@@ -272,7 +306,6 @@ def get_dashboard_data(guild_id):
 
         data["total_ausencias"] = row["total"]
 
-        # Total de justificaciones
         row = conn.execute(
             """
             SELECT COUNT(*) AS total
@@ -284,7 +317,6 @@ def get_dashboard_data(guild_id):
 
         data["total_justificaciones"] = row["total"]
 
-        # Ranking general de asistencias
         data["ranking"] = conn.execute(
             """
             SELECT
@@ -300,7 +332,6 @@ def get_dashboard_data(guild_id):
             (int(guild_id),),
         ).fetchall()
 
-        # Últimas asistencias
         data["ultimas_asistencias"] = conn.execute(
             """
             SELECT
@@ -315,7 +346,6 @@ def get_dashboard_data(guild_id):
             (int(guild_id),),
         ).fetchall()
 
-        # Últimas ausencias
         data["ultimas_ausencias"] = conn.execute(
             """
             SELECT
@@ -330,7 +360,6 @@ def get_dashboard_data(guild_id):
             (int(guild_id),),
         ).fetchall()
 
-        # Justificaciones recientes
         data["justificaciones"] = conn.execute(
             """
             SELECT
@@ -347,9 +376,9 @@ def get_dashboard_data(guild_id):
             (int(guild_id),),
         ).fetchall()
 
-    except Exception as error:
+    except Exception:
         app.logger.exception("Error consultando Neon")
-        data["error"] = str(error)
+        data["error"] = "No se pudieron consultar los datos."
 
     finally:
         if conn:
@@ -624,8 +653,8 @@ def index():
                 <h3>No encontramos servidores disponibles</h3>
 
                 <p class="muted">
-                    Comprueba que seas administrador o dueño del servidor
-                    y que Asistencias Bot esté instalado.
+                    No se encontraron servidores que cumplan los requisitos.
+                    Revisa los registros de Render para conocer el motivo.
                 </p>
             </div>
         {% endif %}
@@ -700,7 +729,6 @@ def dashboard(guild_id):
 
         {% if data.error %}
             <div class="error">
-                Hubo un problema consultando Neon:
                 {{ data.error }}
             </div>
         {% endif %}
@@ -913,7 +941,10 @@ def callback():
         )
 
         if response.status_code != 200:
-            app.logger.error("Error OAuth: %s", response.text)
+            app.logger.error(
+                "Discord OAuth respondió HTTP %s",
+                response.status_code,
+            )
             return "No se pudo completar el inicio de sesión con Discord.", 400
 
         token_data = response.json()
@@ -922,7 +953,6 @@ def callback():
         if not access_token:
             return "Discord no devolvió un token de acceso.", 400
 
-        # Guardamos el token temporalmente en el servidor.
         auth_id = secrets.token_urlsafe(32)
         AUTH_TOKENS[auth_id] = access_token
 
