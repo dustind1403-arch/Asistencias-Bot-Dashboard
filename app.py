@@ -1066,6 +1066,7 @@ def page(content, user=None, **context):
     html = render_template_string(
         content,
         user=user,
+        commands=BOT_COMMANDS,
         **context,
     )
 
