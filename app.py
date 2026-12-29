@@ -62,6 +62,107 @@ _AUTH_TOKEN_CACHE_TTL = 20
 _USER_CACHE = {}
 _USER_CACHE_TTL = 30
 
+BOT_COMMANDS = [
+    {
+        "name": "configurar",
+        "category": "Configuración",
+        "description": "Configura el canal de asistencia, el canal del resumen diario y el rol Staff que se mencionará.",
+        "usage": "/configurar canal_asistencia:#canal canal_resumen:#canal rol_jugadores:@Staff",
+        "permission": "Solo administradores"
+    },
+    {
+        "name": "estado",
+        "category": "Configuración",
+        "description": "Muestra el diagnóstico y la configuración actual del bot: canales, rol, turno, confirmados y horario.",
+        "usage": "/estado",
+        "permission": "Solo administradores"
+    },
+    {
+        "name": "abrir",
+        "category": "Asistencia",
+        "description": "Publica el panel de asistencia en el canal donde ejecutas el comando.",
+        "usage": "/abrir",
+        "permission": "Solo administradores"
+    },
+    {
+        "name": "cerrar",
+        "category": "Asistencia",
+        "description": "Cierra la asistencia actual y envía el resumen diario al canal configurado.",
+        "usage": "/cerrar",
+        "permission": "Solo administradores"
+    },
+    {
+        "name": "restablecer_dia",
+        "category": "Asistencia",
+        "description": "Reinicia los registros de asistencia, cancelaciones, ausencias y justificaciones del día y publica una nueva lista.",
+        "usage": "/restablecer_dia",
+        "permission": "Solo administradores · Acción que borra los registros del día"
+    },
+    {
+        "name": "ver_lista",
+        "category": "Asistencia",
+        "description": "Muestra quiénes han marcado asistencia hoy y a qué hora.",
+        "usage": "/ver_lista",
+        "permission": "Miembros con rol Staff y administradores"
+    },
+    {
+        "name": "perfil",
+        "category": "Asistencia",
+        "description": "Consulta las estadísticas de asistencia, ausencias y justificaciones de un miembro. Si omites el miembro, muestra tu propio perfil.",
+        "usage": "/perfil [miembro]",
+        "permission": "Staff y administradores · Consultar a otra persona requiere ser administrador"
+    },
+    {
+        "name": "ranking",
+        "category": "Asistencia",
+        "description": "Muestra el ranking de las 15 personas con más asistencias durante el mes actual.",
+        "usage": "/ranking",
+        "permission": "Miembros con rol Staff y administradores"
+    },
+    {
+        "name": "ausencia",
+        "category": "Gestión del Staff",
+        "description": "Registra una ausencia de un miembro que tenga el rol Staff, con motivo y fecha opcional.",
+        "usage": "/ausencia miembro:@usuario motivo:... [fecha:AAAA-MM-DD]",
+        "permission": "Solo administradores"
+    },
+    {
+        "name": "justificar",
+        "category": "Gestión del Staff",
+        "description": "Envía una justificación para una ausencia que ya esté registrada a tu nombre.",
+        "usage": "/justificar fecha:AAAA-MM-DD motivo:...",
+        "permission": "Miembros con rol Staff"
+    },
+    {
+        "name": "revisar_justificacion",
+        "category": "Gestión del Staff",
+        "description": "Aprueba o rechaza la justificación enviada por un miembro para una fecha concreta.",
+        "usage": "/revisar_justificacion miembro:@usuario fecha:AAAA-MM-DD decision:Aprobar|Rechazar",
+        "permission": "Solo administradores"
+    },
+    {
+        "name": "auditoria_staff",
+        "category": "Gestión del Staff",
+        "description": "Consulta las últimas acciones administrativas registradas por el sistema.",
+        "usage": "/auditoria_staff",
+        "permission": "Solo administradores"
+    },
+    {
+        "name": "panel_staff",
+        "category": "Gestión del Staff",
+        "description": "Abre el panel privado con estadísticas, asistencias de hoy, ranking, justificaciones y auditoría.",
+        "usage": "/panel_staff",
+        "permission": "Solo administradores"
+    },
+    {
+        "name": "anuncio",
+        "category": "Comunidad",
+        "description": "Publica un comunicado con título, mensaje, canal, rol opcional e imagen opcional.",
+        "usage": "/anuncio titulo:... mensaje:... canal:#canal [mencionar_rol:@rol] [imagen_url:URL]",
+        "permission": "Solo administradores"
+    }
+]
+
 
 def auth_db_connect():
     """Conexión de escritura limitada a la tabla de sesiones del Dashboard."""
@@ -805,6 +906,70 @@ BASE_HTML = """
 
         .server h3 { margin: 0 0 8px; }
 
+        .dashboard-layout {
+            display: grid;
+            grid-template-columns: 248px minmax(0, 1fr);
+            gap: 24px;
+            align-items: start;
+        }
+
+        .command-sidebar {
+            position: sticky;
+            top: 92px;
+            max-height: calc(100vh - 112px);
+            overflow-y: auto;
+            padding: 18px 13px;
+            background: rgba(20, 24, 33, .92);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+        }
+
+        .sidebar-title {
+            padding: 0 10px 12px;
+            color: var(--yellow);
+            font-size: 12px;
+            font-weight: 900;
+            letter-spacing: .12em;
+            text-transform: uppercase;
+        }
+
+        .sidebar-home, .command-link {
+            display: block;
+            padding: 9px 11px;
+            margin: 3px 0;
+            color: #d1d5db;
+            border-radius: 9px;
+            text-decoration: none;
+            font-size: 13px;
+            transition: background .15s ease, color .15s ease;
+        }
+
+        .sidebar-home { color: var(--yellow); font-weight: 800; margin-bottom: 10px; }
+        .sidebar-home:hover, .command-link:hover { background: var(--yellow-soft); color: var(--yellow); }
+        .sidebar-category {
+            padding: 13px 10px 5px;
+            color: #737b89;
+            font-size: 10px;
+            font-weight: 900;
+            letter-spacing: .1em;
+            text-transform: uppercase;
+        }
+        .command-link span { color: var(--yellow); margin-right: 5px; }
+        .dashboard-main { min-width: 0; }
+        .command-docs { margin-top: 30px; }
+        .command-docs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+        .command-card { scroll-margin-top: 100px; padding: 18px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 13px; }
+        .command-card h3 { margin: 0 0 8px; color: var(--yellow); }
+        .command-card p { margin: 8px 0; font-size: 13px; }
+        .command-usage { display: block; padding: 9px 10px; margin-top: 10px; background: #0b0d12; border-radius: 8px; color: #facc15; font-size: 12px; overflow-wrap: anywhere; }
+        .command-permission { color: var(--muted); font-size: 12px; }
+
+        @media (max-width: 850px) {
+            .dashboard-layout { grid-template-columns: 1fr; }
+            .command-sidebar { position: static; max-height: none; }
+            .command-sidebar nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 2px; }
+        }
+
         .error {
             background: rgba(127, 29, 29, .22);
             border: 1px solid rgba(248, 113, 113, .45);
@@ -865,7 +1030,27 @@ BASE_HTML = """
 </header>
 
 <main>
-    {{ content|safe }}
+    {% if guild %}
+        <div class="dashboard-layout">
+            <aside class="command-sidebar" aria-label="Navegación de comandos">
+                <div class="sidebar-title">Menú del servidor</div>
+                <a class="sidebar-home" href="{{ url_for('dashboard', guild_id=guild.id) }}">⌂ Resumen general</a>
+                <nav>
+                    {% set current_category = namespace(value='') %}
+                    {% for command in commands %}
+                        {% if command.category != current_category.value %}
+                            {% set current_category.value = command.category %}
+                            <div class="sidebar-category">{{ command.category }}</div>
+                        {% endif %}
+                        <a class="command-link" href="#comando-{{ command.name }}"><span>/</span>{{ command.name }}</a>
+                    {% endfor %}
+                </nav>
+            </aside>
+            <section class="dashboard-main">{{ content|safe }}</section>
+        </div>
+    {% else %}
+        {{ content|safe }}
+    {% endif %}
 </main>
 
 <footer>
@@ -888,6 +1073,8 @@ def page(content, user=None, **context):
         BASE_HTML,
         content=html,
         user=user,
+        guild=context.get("guild"),
+        commands=BOT_COMMANDS,
     )
 
 
@@ -1159,6 +1346,21 @@ def dashboard(guild_id):
             {% else %}
                 <p class="muted">No hay justificaciones registradas.</p>
             {% endif %}
+        </div>
+
+        <div class="section card command-docs" id="comandos">
+            <h2>Comandos del bot</h2>
+            <p class="muted">Consulta qué hace cada comando, cómo se utiliza y qué permisos necesita.</p>
+            <div class="command-docs-grid">
+                {% for command in commands %}
+                    <article class="command-card" id="comando-{{ command.name }}">
+                        <h3>/{{ command.name }}</h3>
+                        <p>{{ command.description }}</p>
+                        <code class="command-usage">{{ command.usage }}</code>
+                        <p class="command-permission">🔐 {{ command.permission }}</p>
+                    </article>
+                {% endfor %}
+            </div>
         </div>
         """,
         user=user,
