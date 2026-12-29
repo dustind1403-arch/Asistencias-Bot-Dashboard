@@ -1,6 +1,7 @@
 
 import os
 import secrets
+import time
 import base64
 import hashlib
 from datetime import datetime, timedelta, timezone
@@ -53,6 +54,9 @@ TIMEZONE = ZoneInfo("America/Bogota")
 
 # Las sesiones OAuth se guardan cifradas en Neon.
 AUTH_SESSION_TABLE = "dashboard_auth_sessions"
+_AUTH_TABLE_READY = False
+_GUILD_CACHE = {}
+_GUILD_CACHE_TTL = 30
 
 
 def auth_db_connect():
@@ -83,7 +87,10 @@ def decrypt_secret(value):
 
 
 def ensure_auth_table():
-    """Crea la tabla de sesiones si todavía no existe."""
+    """Crea la tabla una sola vez por proceso para evitar DDL en cada visita."""
+    global _AUTH_TABLE_READY
+    if _AUTH_TABLE_READY:
+        return
     conn = auth_db_connect()
     try:
         conn.execute(
@@ -100,6 +107,7 @@ def ensure_auth_table():
             """
         )
         conn.commit()
+        _AUTH_TABLE_READY = True
     finally:
         conn.close()
 
@@ -279,8 +287,8 @@ def get_oauth_token():
     return access_token
 
 
-def get_discord_user():
-    token = get_oauth_token()
+def get_discord_user(token=None):
+    token = token or get_oauth_token()
 
     if not token:
         app.logger.warning("No se encontró el token OAuth de la sesión.")
@@ -343,11 +351,12 @@ def bot_is_in_guild(guild_id):
 
 
 def get_available_guilds():
-    """
-    Devuelve únicamente servidores donde:
-    1. El usuario es dueño o administrador.
-    2. El bot está instalado.
-    """
+    """Devuelve servidores permitidos; reutiliza el resultado durante 30 segundos."""
+    auth_id = session.get("auth_id")
+    now = time.monotonic()
+    cached = _GUILD_CACHE.get(auth_id) if auth_id else None
+    if cached and now - cached["saved_at"] < _GUILD_CACHE_TTL:
+        return cached["guilds"]
 
     token = get_oauth_token()
 
@@ -412,6 +421,8 @@ def get_available_guilds():
             len(available),
         )
 
+        if auth_id:
+            _GUILD_CACHE[auth_id] = {"saved_at": time.monotonic(), "guilds": available}
         return available
 
     except (requests.RequestException, ValueError):
@@ -880,11 +891,10 @@ def index():
             """
         )
 
-    user = get_discord_user()
+    user = get_discord_user(token)
 
     if not user:
         session.clear()
-
         return redirect(url_for("index"))
 
     guilds = get_available_guilds()
@@ -941,7 +951,7 @@ def dashboard(guild_id):
     if not token:
         return redirect(url_for("login"))
 
-    user = get_discord_user()
+    user = get_discord_user(token)
 
     if not user:
         session.clear()
