@@ -57,6 +57,10 @@ AUTH_SESSION_TABLE = "dashboard_auth_sessions"
 _AUTH_TABLE_READY = False
 _GUILD_CACHE = {}
 _GUILD_CACHE_TTL = 30
+_AUTH_TOKEN_CACHE = {}
+_AUTH_TOKEN_CACHE_TTL = 20
+_USER_CACHE = {}
+_USER_CACHE_TTL = 30
 
 
 def auth_db_connect():
@@ -207,6 +211,12 @@ def get_oauth_token():
     if not auth_id:
         return None
 
+    now = time.monotonic()
+    cached_token = _AUTH_TOKEN_CACHE.get(auth_id)
+    if cached_token and now - cached_token["saved_at"] < _AUTH_TOKEN_CACHE_TTL:
+        if cached_token["expires_at"] > datetime.now(timezone.utc) + timedelta(minutes=2):
+            return cached_token["access_token"]
+
     conn = auth_db_connect()
     try:
         row = conn.execute(
@@ -221,6 +231,7 @@ def get_oauth_token():
         conn.close()
 
     if not row:
+        _AUTH_TOKEN_CACHE.pop(auth_id, None)
         session.clear()
         return None
 
@@ -284,15 +295,25 @@ def get_oauth_token():
             if expires_at <= datetime.now(timezone.utc):
                 return None
 
+    _AUTH_TOKEN_CACHE[auth_id] = {
+        "access_token": access_token,
+        "expires_at": expires_at,
+        "saved_at": time.monotonic(),
+    }
     return access_token
 
 
 def get_discord_user(token=None):
+    auth_id = session.get("auth_id")
     token = token or get_oauth_token()
 
     if not token:
         app.logger.warning("No se encontró el token OAuth de la sesión.")
         return None
+
+    cached_user = _USER_CACHE.get(auth_id) if auth_id else None
+    if cached_user and cached_user["token"] == token and time.monotonic() - cached_user["saved_at"] < _USER_CACHE_TTL:
+        return cached_user["user"]
 
     try:
         response = requests.get(
@@ -308,7 +329,14 @@ def get_discord_user(token=None):
             )
             return None
 
-        return response.json()
+        user_data = response.json()
+        if auth_id:
+            _USER_CACHE[auth_id] = {
+                "token": token,
+                "user": user_data,
+                "saved_at": time.monotonic(),
+            }
+        return user_data
 
     except requests.RequestException:
         app.logger.exception("Error conectando con Discord al consultar el usuario.")
@@ -350,7 +378,7 @@ def bot_is_in_guild(guild_id):
         return False
 
 
-def get_available_guilds():
+def get_available_guilds(token=None):
     """Devuelve servidores permitidos; reutiliza el resultado durante 30 segundos."""
     auth_id = session.get("auth_id")
     now = time.monotonic()
@@ -358,7 +386,7 @@ def get_available_guilds():
     if cached and now - cached["saved_at"] < _GUILD_CACHE_TTL:
         return cached["guilds"]
 
-    token = get_oauth_token()
+    token = token or get_oauth_token()
 
     if not token:
         app.logger.warning("No se encontró el token OAuth para consultar servidores.")
@@ -430,12 +458,12 @@ def get_available_guilds():
         return []
 
 
-def get_authorized_guild(guild_id):
+def get_authorized_guild(guild_id, token=None):
     """
     Comprueba nuevamente los permisos y que el bot siga instalado.
     """
 
-    guilds = get_available_guilds()
+    guilds = get_available_guilds(token)
 
     for guild in guilds:
         if guild["id"] == str(guild_id):
@@ -957,7 +985,7 @@ def dashboard(guild_id):
         session.clear()
         return redirect(url_for("index"))
 
-    guild = get_authorized_guild(guild_id)
+    guild = get_authorized_guild(guild_id, token)
 
     if not guild:
         return page(
@@ -1259,6 +1287,9 @@ def callback():
 def logout():
     auth_id = session.get("auth_id")
     if auth_id:
+        _AUTH_TOKEN_CACHE.pop(auth_id, None)
+        _USER_CACHE.pop(auth_id, None)
+        _GUILD_CACHE.pop(auth_id, None)
         try:
             delete_auth_session(auth_id)
         except Exception:
