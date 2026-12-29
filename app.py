@@ -1017,6 +1017,8 @@ BASE_HTML = """
             .dashboard-main > .grid { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
         }
         @media (max-width: 600px) { .command-detail-backdrop { padding: 8vh 12px 20px; } .command-detail-panel { padding: 22px 18px; max-height: 82vh; } }
+        .history-day { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
+        .history-day h3 { margin: 0 0 12px; color: var(--yellow); font-size: 15px; }
         .command-docs { margin-top: 30px; }
         .command-docs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
         .command-card { scroll-margin-top: 100px; padding: 18px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 13px; }
@@ -1494,33 +1496,51 @@ def history(guild_id):
     guild = get_authorized_guild(guild_id, token)
     if not guild:
         return page("<div class='error'>No tienes permiso para consultar este servidor.</div>", user=user), 403
+
     data = get_history_data(guild_id)
+
+    # Agrupa cada lista por fecha, respetando el orden descendente de la consulta.
+    for key in ("asistencias", "ausencias", "justificaciones"):
+        grouped = []
+        for item in data[key]:
+            raw_date = item["fecha"]
+            day_key = str(raw_date)
+            if not grouped or grouped[-1]["key"] != day_key:
+                grouped.append({"key": day_key, "fecha": raw_date, "items": []})
+            grouped[-1]["items"].append(item)
+        data[key] = grouped
+
     return page(
         """
         <a class="button secondary" href="{{ url_for('dashboard', guild_id=guild.id) }}">← Resumen general</a>
         <h1 style="margin-top:28px;">Historial de {{ guild.name }}</h1>
-        <p class="muted">Todos los registros, en el mismo orden del resumen general.</p>
+        <p class="muted">Registros separados por día y ordenados del más reciente al más antiguo.</p>
         {% if data.error %}<div class="error">{{ data.error }}</div>{% endif %}
         {% for key, heading in [('asistencias', 'Historial de asistencias'), ('ausencias', 'Historial de ausencias'), ('justificaciones', 'Historial de justificaciones')] %}
             <section class="section card">
                 <h2>{{ heading }}</h2>
                 {% if data[key] %}
-                    <div class="table-wrap"><table>
-                        <thead>
-                            {% if key == 'asistencias' %}<tr><th>Fecha</th><th>Usuario</th><th>Hora</th></tr>
-                            {% elif key == 'ausencias' %}<tr><th>Fecha</th><th>Usuario</th><th>Motivo</th></tr>
-                            {% else %}<tr><th>Fecha</th><th>Usuario</th><th>Motivo</th><th>Estado</th><th>Registrada</th></tr>{% endif %}
-                        </thead>
-                        <tbody>
-                        {% for item in data[key] %}
-                            <tr><td>{{ item.fecha }}</td><td>{{ item.nombre }}</td>
-                            {% if key == 'asistencias' %}<td>{{ item.hora }}</td>
-                            {% elif key == 'ausencias' %}<td>{{ item.motivo or 'Sin motivo' }}</td>
-                            {% else %}<td>{{ item.motivo or 'Sin motivo' }}</td><td>{{ item.estado or 'Sin estado' }}</td><td>{{ item.creado_en or '—' }}</td>{% endif %}
-                            </tr>
-                        {% endfor %}
-                        </tbody>
-                    </table></div>
+                    {% for day in data[key] %}
+                        <div class="history-day">
+                            <h3>📅 {{ day.fecha }}</h3>
+                            <div class="table-wrap"><table>
+                                <thead>
+                                    {% if key == 'asistencias' %}<tr><th>Usuario</th><th>Hora</th></tr>
+                                    {% elif key == 'ausencias' %}<tr><th>Usuario</th><th>Motivo</th></tr>
+                                    {% else %}<tr><th>Usuario</th><th>Motivo</th><th>Estado</th><th>Registrada</th></tr>{% endif %}
+                                </thead>
+                                <tbody>
+                                {% for item in day.items %}
+                                    <tr><td>{{ item.nombre }}</td>
+                                    {% if key == 'asistencias' %}<td>{{ item.hora }}</td>
+                                    {% elif key == 'ausencias' %}<td>{{ item.motivo or 'Sin motivo' }}</td>
+                                    {% else %}<td>{{ item.motivo or 'Sin motivo' }}</td><td>{{ item.estado or 'Sin estado' }}</td><td>{{ item.creado_en or '—' }}</td>{% endif %}
+                                    </tr>
+                                {% endfor %}
+                                </tbody>
+                            </table></div>
+                        </div>
+                    {% endfor %}
                 {% else %}<p class="muted">No hay registros para mostrar.</p>{% endif %}
             </section>
         {% endfor %}
