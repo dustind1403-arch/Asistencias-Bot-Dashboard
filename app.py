@@ -702,6 +702,35 @@ def get_dashboard_data(guild_id):
     return data
 
 
+
+def get_history_data(guild_id):
+    """Obtiene todos los registros del servidor, ordenados como el resumen."""
+    data = {"asistencias": [], "ausencias": [], "justificaciones": [], "error": None}
+    conn = None
+    try:
+        conn = db_connect()
+        gid = (int(guild_id),)
+        data["asistencias"] = conn.execute(
+            "SELECT fecha, nombre, hora FROM asistencias WHERE guild_id = %s ORDER BY fecha DESC, hora DESC",
+            gid,
+        ).fetchall()
+        data["ausencias"] = conn.execute(
+            "SELECT fecha, nombre, motivo FROM ausencias WHERE guild_id = %s ORDER BY fecha DESC",
+            gid,
+        ).fetchall()
+        data["justificaciones"] = conn.execute(
+            "SELECT fecha, nombre, motivo, estado, creado_en FROM justificaciones WHERE guild_id = %s ORDER BY creado_en DESC",
+            gid,
+        ).fetchall()
+    except Exception:
+        app.logger.exception("Error consultando el historial de Neon")
+        data["error"] = "No se pudo cargar el historial. Inténtalo de nuevo."
+    finally:
+        if conn:
+            conn.close()
+    return data
+
+
 # ==========================================================
 # DISEÑO DEL DASHBOARD
 # ==========================================================
@@ -1068,6 +1097,7 @@ BASE_HTML = """
             <aside class="command-sidebar" aria-label="Navegación de comandos">
                 <div class="sidebar-title">Menú del servidor</div>
                 <a class="sidebar-home" href="{{ url_for('dashboard', guild_id=guild.id) }}">⌂ Resumen general</a>
+                <a class="sidebar-home" href="{{ url_for('history', guild_id=guild.id) }}">▤ Historial</a>
                 <nav>
                     {% set current_category = namespace(value='') %}
                     {% for command in commands %}
@@ -1443,6 +1473,57 @@ def dashboard(guild_id):
                 {% endfor %}
             </div>
         </div>
+        """,
+        user=user,
+        guild=guild,
+        data=data,
+    )
+
+
+
+@app.route("/guild/<guild_id>/historial")
+def history(guild_id):
+    ensure_auth_table()
+    token = get_oauth_token()
+    if not token:
+        return redirect(url_for("login"))
+    user = get_discord_user(token)
+    if not user:
+        session.clear()
+        return redirect(url_for("index"))
+    guild = get_authorized_guild(guild_id, token)
+    if not guild:
+        return page("<div class='error'>No tienes permiso para consultar este servidor.</div>", user=user), 403
+    data = get_history_data(guild_id)
+    return page(
+        """
+        <a class="button secondary" href="{{ url_for('dashboard', guild_id=guild.id) }}">← Resumen general</a>
+        <h1 style="margin-top:28px;">Historial de {{ guild.name }}</h1>
+        <p class="muted">Todos los registros, en el mismo orden del resumen general.</p>
+        {% if data.error %}<div class="error">{{ data.error }}</div>{% endif %}
+        {% for key, heading in [('asistencias', 'Historial de asistencias'), ('ausencias', 'Historial de ausencias'), ('justificaciones', 'Historial de justificaciones')] %}
+            <section class="section card">
+                <h2>{{ heading }}</h2>
+                {% if data[key] %}
+                    <div class="table-wrap"><table>
+                        <thead>
+                            {% if key == 'asistencias' %}<tr><th>Fecha</th><th>Usuario</th><th>Hora</th></tr>
+                            {% elif key == 'ausencias' %}<tr><th>Fecha</th><th>Usuario</th><th>Motivo</th></tr>
+                            {% else %}<tr><th>Fecha</th><th>Usuario</th><th>Motivo</th><th>Estado</th><th>Registrada</th></tr>{% endif %}
+                        </thead>
+                        <tbody>
+                        {% for item in data[key] %}
+                            <tr><td>{{ item.fecha }}</td><td>{{ item.nombre }}</td>
+                            {% if key == 'asistencias' %}<td>{{ item.hora }}</td>
+                            {% elif key == 'ausencias' %}<td>{{ item.motivo or 'Sin motivo' }}</td>
+                            {% else %}<td>{{ item.motivo or 'Sin motivo' }}</td><td>{{ item.estado or 'Sin estado' }}</td><td>{{ item.creado_en or '—' }}</td>{% endif %}
+                            </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table></div>
+                {% else %}<p class="muted">No hay registros para mostrar.</p>{% endif %}
+            </section>
+        {% endfor %}
         """,
         user=user,
         guild=guild,
