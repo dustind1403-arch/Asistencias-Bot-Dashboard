@@ -1530,7 +1530,7 @@ def history(guild_id):
                                     {% else %}<tr><th>Usuario</th><th>Motivo</th><th>Estado</th><th>Registrada</th></tr>{% endif %}
                                 </thead>
                                 <tbody>
-                                {% for item in day.items %}
+                                {% for item in day['items'] %}
                                     <tr><td>{{ item.nombre }}</td>
                                     {% if key == 'asistencias' %}<td>{{ item.hora }}</td>
                                     {% elif key == 'ausencias' %}<td>{{ item.motivo or 'Sin motivo' }}</td>
