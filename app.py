@@ -1,11 +1,14 @@
 
 import os
 import secrets
-from datetime import datetime
+import base64
+import hashlib
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from urllib.parse import urlencode
 
 import requests
+from cryptography.fernet import Fernet, InvalidToken
 import psycopg
 from psycopg.rows import dict_row
 from flask import (
@@ -41,14 +44,109 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SECURE=COOKIE_SECURE,
     SESSION_COOKIE_SAMESITE="Lax",
-    PERMANENT_SESSION_LIFETIME=3600,
+    PERMANENT_SESSION_LIFETIME=timedelta(days=30),
+    SESSION_REFRESH_EACH_REQUEST=False,
 )
 
 DISCORD_API = "https://discord.com/api/v10"
 TIMEZONE = ZoneInfo("America/Bogota")
 
-# Tokens OAuth temporales.
-AUTH_TOKENS = {}
+# Las sesiones OAuth se guardan cifradas en Neon.
+AUTH_SESSION_TABLE = "dashboard_auth_sessions"
+
+
+def auth_db_connect():
+    """Conexión de escritura limitada a la tabla de sesiones del Dashboard."""
+    if not DATABASE_URL:
+        raise RuntimeError("DATABASE_URL no está configurada.")
+    return psycopg.connect(
+        DATABASE_URL,
+        connect_timeout=10,
+        row_factory=dict_row,
+    )
+
+
+def encryption_fernet():
+    """Deriva una clave Fernet estable de SECRET_KEY sin añadir otra variable."""
+    key = base64.urlsafe_b64encode(
+        hashlib.sha256(app.secret_key.encode("utf-8")).digest()
+    )
+    return Fernet(key)
+
+
+def encrypt_secret(value):
+    return encryption_fernet().encrypt(value.encode("utf-8")).decode("ascii")
+
+
+def decrypt_secret(value):
+    return encryption_fernet().decrypt(value.encode("ascii")).decode("utf-8")
+
+
+def ensure_auth_table():
+    """Crea la tabla de sesiones si todavía no existe."""
+    conn = auth_db_connect()
+    try:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS dashboard_auth_sessions (
+                auth_id TEXT PRIMARY KEY,
+                discord_user_id TEXT,
+                access_token TEXT NOT NULL,
+                refresh_token TEXT NOT NULL,
+                expires_at TIMESTAMPTZ NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+            """
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def save_auth_session(auth_id, user_id, access_token, refresh_token, expires_in):
+    expires_at = datetime.now(timezone.utc) + timedelta(
+        seconds=max(int(expires_in or 3600), 60)
+    )
+    conn = auth_db_connect()
+    try:
+        conn.execute(
+            """
+            INSERT INTO dashboard_auth_sessions
+                (auth_id, discord_user_id, access_token, refresh_token, expires_at)
+            VALUES (%s, %s, %s, %s, %s)
+            ON CONFLICT (auth_id) DO UPDATE SET
+                discord_user_id = EXCLUDED.discord_user_id,
+                access_token = EXCLUDED.access_token,
+                refresh_token = EXCLUDED.refresh_token,
+                expires_at = EXCLUDED.expires_at,
+                updated_at = NOW()
+            """,
+            (
+                auth_id,
+                str(user_id or ""),
+                encrypt_secret(access_token),
+                encrypt_secret(refresh_token),
+                expires_at,
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def delete_auth_session(auth_id):
+    if not auth_id:
+        return
+    conn = auth_db_connect()
+    try:
+        conn.execute(
+            "DELETE FROM dashboard_auth_sessions WHERE auth_id = %s",
+            (auth_id,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
 
 # ==========================================================
@@ -96,12 +194,89 @@ def discord_headers(token):
 
 
 def get_oauth_token():
+    """Obtiene o renueva el token OAuth persistido en Neon."""
     auth_id = session.get("auth_id")
-
     if not auth_id:
         return None
 
-    return AUTH_TOKENS.get(auth_id)
+    conn = auth_db_connect()
+    try:
+        row = conn.execute(
+            """
+            SELECT access_token, refresh_token, expires_at
+            FROM dashboard_auth_sessions
+            WHERE auth_id = %s
+            """,
+            (auth_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+
+    if not row:
+        session.clear()
+        return None
+
+    try:
+        access_token = decrypt_secret(row["access_token"])
+        refresh_token = decrypt_secret(row["refresh_token"])
+    except (InvalidToken, ValueError, TypeError):
+        app.logger.exception("No se pudieron descifrar las credenciales de una sesión.")
+        delete_auth_session(auth_id)
+        session.clear()
+        return None
+
+    expires_at = row["expires_at"]
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+
+    # Renueva un poco antes del vencimiento para evitar fallos durante una petición.
+    if expires_at <= datetime.now(timezone.utc) + timedelta(minutes=2):
+        try:
+            response = requests.post(
+                f"{DISCORD_API}/oauth2/token",
+                data={
+                    "client_id": DISCORD_CLIENT_ID,
+                    "client_secret": DISCORD_CLIENT_SECRET,
+                    "grant_type": "refresh_token",
+                    "refresh_token": refresh_token,
+                },
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                timeout=15,
+            )
+
+            if response.status_code != 200:
+                app.logger.warning(
+                    "Discord no pudo renovar la sesión OAuth. HTTP=%s",
+                    response.status_code,
+                )
+                delete_auth_session(auth_id)
+                session.clear()
+                return None
+
+            token_data = response.json()
+            access_token = token_data.get("access_token")
+            refresh_token = token_data.get("refresh_token", refresh_token)
+
+            if not access_token:
+                delete_auth_session(auth_id)
+                session.clear()
+                return None
+
+            save_auth_session(
+                auth_id,
+                "",
+                access_token,
+                refresh_token,
+                token_data.get("expires_in", 3600),
+            )
+
+        except requests.RequestException:
+            app.logger.exception("Error renovando la sesión con Discord.")
+            # Si el token aún no ha vencido, permite continuar temporalmente.
+            if expires_at <= datetime.now(timezone.utc):
+                return None
+
+    return access_token
 
 
 def get_discord_user():
@@ -609,6 +784,7 @@ def page(content, user=None, **context):
 
 @app.route("/")
 def index():
+    ensure_auth_table()
     token = get_oauth_token()
 
     if not token:
@@ -685,6 +861,7 @@ def index():
 
 @app.route("/guild/<guild_id>")
 def dashboard(guild_id):
+    ensure_auth_table()
     token = get_oauth_token()
 
     if not token:
@@ -953,8 +1130,31 @@ def callback():
         if not access_token:
             return "Discord no devolvió un token de acceso.", 400
 
+        refresh_token = token_data.get("refresh_token")
+        if not refresh_token:
+            app.logger.error("Discord no devolvió refresh_token; revisa el flujo OAuth.")
+            return "Discord no permitió crear una sesión persistente. Inténtalo de nuevo.", 400
+
         auth_id = secrets.token_urlsafe(32)
-        AUTH_TOKENS[auth_id] = access_token
+        user_response = requests.get(
+            f"{DISCORD_API}/users/@me",
+            headers=discord_headers(access_token),
+            timeout=15,
+        )
+        discord_user_id = (
+            user_response.json().get("id")
+            if user_response.status_code == 200
+            else ""
+        )
+
+        ensure_auth_table()
+        save_auth_session(
+            auth_id,
+            discord_user_id,
+            access_token,
+            refresh_token,
+            token_data.get("expires_in", 3600),
+        )
 
         session.clear()
         session["auth_id"] = auth_id
@@ -974,9 +1174,11 @@ def callback():
 @app.route("/logout")
 def logout():
     auth_id = session.get("auth_id")
-
     if auth_id:
-        AUTH_TOKENS.pop(auth_id, None)
+        try:
+            delete_auth_session(auth_id)
+        except Exception:
+            app.logger.exception("No se pudo eliminar la sesión persistida.")
 
     session.clear()
 
