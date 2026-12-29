@@ -772,7 +772,7 @@ BASE_HTML = """
         .brand span { color: var(--yellow); }
 
         main {
-            width: min(1240px, calc(100% - 40px));
+            width: min(1600px, calc(100% - 40px));
             margin: 42px auto 64px;
             padding: 0;
             min-height: calc(100vh - 190px);
@@ -966,8 +966,27 @@ BASE_HTML = """
         .command-detail-panel h2 { margin: 0 42px 12px 0; overflow-wrap: anywhere; }
         .command-detail-panel p { font-size: 13px; line-height: 1.6; }
         body.command-modal-open { overflow: hidden; }
-        .dashboard-main { min-width: 0; }
-        @media (max-width: 850px) { .dashboard-layout { grid-template-columns: 1fr; } }
+        .dashboard-main { min-width: 0; width: 100%; }
+        .dashboard-main > h1 { margin-top: 26px; }
+        .dashboard-main > .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        .overview-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 22px;
+            align-items: stretch;
+            margin-top: 24px;
+        }
+        .overview-grid > .section { min-width: 0; margin-top: 0; }
+        .overview-grid .card { height: 100%; }
+        .dashboard-main .table-wrap { width: 100%; }
+        .dashboard-main .command-docs { margin-top: 24px; }
+        @media (max-width: 1050px) {
+            .overview-grid { grid-template-columns: 1fr; }
+        }
+        @media (max-width: 850px) {
+            .dashboard-layout { grid-template-columns: 1fr; }
+            .dashboard-main > .grid { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+        }
         @media (max-width: 600px) { .command-detail-backdrop { padding: 8vh 12px 20px; } .command-detail-panel { padding: 22px 18px; max-height: 82vh; } }
         .command-docs { margin-top: 30px; }
         .command-docs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
@@ -1011,7 +1030,8 @@ BASE_HTML = """
         @media (max-width: 600px) {
             header { padding: 15px 18px; }
             .brand { font-size: 16px; }
-            main { width: min(100% - 28px, 1240px); margin: 28px auto 44px; }
+            main { width: min(100% - 28px, 1600px); margin: 28px auto 44px; }
+            .overview-grid { gap: 14px; }
             .card, .server { padding: 19px; border-radius: 14px; }
             .grid, .server-list { gap: 13px; }
             th, td { padding: 12px; }
@@ -1281,6 +1301,7 @@ def dashboard(guild_id):
             </div>
         </div>
 
+        <div class="overview-grid">
         <div class="section card">
             <h2>Ranking de asistencia</h2>
 
@@ -1341,6 +1362,9 @@ def dashboard(guild_id):
             {% endif %}
         </div>
 
+        </div>
+
+        <div class="overview-grid">
         <div class="section card">
             <h2>Últimas ausencias</h2>
 
@@ -1401,6 +1425,8 @@ def dashboard(guild_id):
             {% else %}
                 <p class="muted">No hay justificaciones registradas.</p>
             {% endif %}
+        </div>
+
         </div>
 
         <div class="section card command-docs" id="comandos">
