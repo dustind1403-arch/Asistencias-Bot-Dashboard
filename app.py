@@ -741,8 +741,12 @@ BASE_HTML = """
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Asistencias Bot: administra la asistencia de tu equipo, consulta registros e historial y gestiona tu servidor de Discord desde un solo panel.">
+    <meta name="theme-color" content="#0b0d12">
+    <link rel="icon" type="image/png" sizes="96x96" href="{{ url_for('static', filename='favicon.png') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='favicon.png') }}">
 
-    <title>Asistencias Bot Dashboard</title>
+    <title>Asistencias Bot | Panel de control</title>
 
     <style>
         :root {
