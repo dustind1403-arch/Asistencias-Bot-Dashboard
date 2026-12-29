@@ -945,7 +945,7 @@ BASE_HTML = """
         }
 
         .sidebar-home { color: var(--yellow); font-weight: 800; margin-bottom: 10px; }
-        .sidebar-home:hover, .command-link:hover { background: var(--yellow-soft); color: var(--yellow); }
+        .sidebar-home:hover, .command-link:hover, .command-link.active { background: var(--yellow-soft); color: var(--yellow); }
         .sidebar-category {
             padding: 13px 10px 5px;
             color: #737b89;
@@ -955,7 +955,16 @@ BASE_HTML = """
             text-transform: uppercase;
         }
         .command-link span { color: var(--yellow); margin-right: 5px; }
+        .dashboard-layout { grid-template-columns: 248px minmax(260px, 330px) minmax(0, 1fr); align-items: start; }
+        .command-detail-panel { position: sticky; top: 24px; padding: 20px; background: rgba(20, 24, 33, .98); border: 1px solid rgba(250, 204, 21, .38); border-radius: 16px; box-shadow: 0 12px 35px rgba(0,0,0,.22); min-width: 0; }
+        .command-detail-panel[hidden] { display: none; }
+        .detail-topline, .detail-label { color: var(--yellow); font-size: 10px; font-weight: 900; letter-spacing: .12em; margin: 0 0 10px; }
+        .detail-label { margin-top: 22px; }
+        .command-detail-panel h2 { margin: 0 0 12px; overflow-wrap: anywhere; }
+        .command-detail-panel p { font-size: 13px; line-height: 1.6; }
         .dashboard-main { min-width: 0; }
+        @media (max-width: 1100px) { .dashboard-layout { grid-template-columns: 220px minmax(240px, 1fr); } .dashboard-main { grid-column: 1 / -1; } }
+        @media (max-width: 850px) { .dashboard-layout { grid-template-columns: 1fr; } .command-detail-panel { position: static; } .dashboard-main { grid-column: auto; } }
         .command-docs { margin-top: 30px; }
         .command-docs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
         .command-card { scroll-margin-top: 100px; padding: 18px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 13px; }
@@ -1042,9 +1051,18 @@ BASE_HTML = """
                             {% set current_category.value = command.category %}
                             <div class="sidebar-category">{{ command.category }}</div>
                         {% endif %}
-                        <a class="command-link" href="#comando-{{ command.name }}"><span>/</span>{{ command.name }}</a>
+                        <a class="command-link" href="#comando-{{ command.name }}" data-command-name="/{{ command.name }}" data-command-description="{{ command.description|e }}" data-command-usage="{{ command.usage|e }}" data-command-permission="{{ command.permission|e }}"><span>/</span>{{ command.name }}</a>
                     {% endfor %}
                 </nav>
+            </aside>
+            <aside class="command-detail-panel" id="command-detail-panel" hidden aria-live="polite">
+                <div class="detail-topline">AYUDA DEL COMANDO</div>
+                <h2 id="detail-command-name">Selecciona un comando</h2>
+                <p id="detail-command-description">Haz clic en cualquier comando del menú para conocer su función.</p>
+                <div class="detail-label">CÓMO SE USA</div>
+                <code id="detail-command-usage" class="command-usage"></code>
+                <div class="detail-label">PERMISOS</div>
+                <p id="detail-command-permission" class="command-permission"></p>
             </aside>
             <section class="dashboard-main">{{ content|safe }}</section>
         </div>
@@ -1057,6 +1075,28 @@ BASE_HTML = """
     Asistencias Bot Dashboard · Conectado a Neon · Solo lectura
 </footer>
 
+<script>
+(function () {
+    const panel = document.getElementById('command-detail-panel');
+    if (!panel) return;
+    const name = document.getElementById('detail-command-name');
+    const description = document.getElementById('detail-command-description');
+    const usage = document.getElementById('detail-command-usage');
+    const permission = document.getElementById('detail-command-permission');
+    document.querySelectorAll('.command-link').forEach(function (link) {
+        link.addEventListener('click', function (event) {
+            event.preventDefault();
+            name.textContent = link.dataset.commandName || 'Comando';
+            description.textContent = link.dataset.commandDescription || 'Sin descripción disponible.';
+            usage.textContent = link.dataset.commandUsage || 'Sin ejemplo disponible.';
+            permission.textContent = link.dataset.commandPermission || 'Permisos no especificados.';
+            panel.hidden = false;
+            document.querySelectorAll('.command-link').forEach(function (item) { item.classList.remove('active'); });
+            link.classList.add('active');
+        });
+    });
+})();
+</script>
 </body>
 </html>
 """
