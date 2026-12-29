@@ -955,16 +955,20 @@ BASE_HTML = """
             text-transform: uppercase;
         }
         .command-link span { color: var(--yellow); margin-right: 5px; }
-        .dashboard-layout { grid-template-columns: 248px minmax(260px, 330px) minmax(0, 1fr); align-items: start; }
-        .command-detail-panel { position: sticky; top: 24px; padding: 20px; background: rgba(20, 24, 33, .98); border: 1px solid rgba(250, 204, 21, .38); border-radius: 16px; box-shadow: 0 12px 35px rgba(0,0,0,.22); min-width: 0; }
-        .command-detail-panel[hidden] { display: none; }
+        .dashboard-layout { grid-template-columns: 248px minmax(0, 1fr); align-items: start; }
+        .command-detail-backdrop { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: flex-start; justify-content: center; padding: 12vh 20px 30px; background: rgba(0,0,0,.68); overflow-y: auto; }
+        .command-detail-backdrop[hidden] { display: none; }
+        .command-detail-panel { position: relative; width: min(560px, 100%); max-height: 76vh; overflow-y: auto; padding: 26px; background: #171b25; border: 1px solid rgba(250, 204, 21, .5); border-radius: 18px; box-shadow: 0 22px 70px rgba(0,0,0,.55); }
+        .detail-close { position: absolute; top: 12px; right: 14px; width: 36px; height: 36px; border: 0; border-radius: 9px; background: rgba(255,255,255,.08); color: white; font-size: 25px; cursor: pointer; }
+        .detail-close:hover { background: var(--yellow-soft); color: var(--yellow); }
         .detail-topline, .detail-label { color: var(--yellow); font-size: 10px; font-weight: 900; letter-spacing: .12em; margin: 0 0 10px; }
         .detail-label { margin-top: 22px; }
-        .command-detail-panel h2 { margin: 0 0 12px; overflow-wrap: anywhere; }
+        .command-detail-panel h2 { margin: 0 42px 12px 0; overflow-wrap: anywhere; }
         .command-detail-panel p { font-size: 13px; line-height: 1.6; }
+        body.command-modal-open { overflow: hidden; }
         .dashboard-main { min-width: 0; }
-        @media (max-width: 1100px) { .dashboard-layout { grid-template-columns: 220px minmax(240px, 1fr); } .dashboard-main { grid-column: 1 / -1; } }
-        @media (max-width: 850px) { .dashboard-layout { grid-template-columns: 1fr; } .command-detail-panel { position: static; } .dashboard-main { grid-column: auto; } }
+        @media (max-width: 850px) { .dashboard-layout { grid-template-columns: 1fr; } }
+        @media (max-width: 600px) { .command-detail-backdrop { padding: 8vh 12px 20px; } .command-detail-panel { padding: 22px 18px; max-height: 82vh; } }
         .command-docs { margin-top: 30px; }
         .command-docs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
         .command-card { scroll-margin-top: 100px; padding: 18px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 13px; }
@@ -1055,15 +1059,18 @@ BASE_HTML = """
                     {% endfor %}
                 </nav>
             </aside>
-            <aside class="command-detail-panel" id="command-detail-panel" hidden aria-live="polite">
-                <div class="detail-topline">AYUDA DEL COMANDO</div>
-                <h2 id="detail-command-name">Selecciona un comando</h2>
-                <p id="detail-command-description">Haz clic en cualquier comando del menú para conocer su función.</p>
-                <div class="detail-label">CÓMO SE USA</div>
-                <code id="detail-command-usage" class="command-usage"></code>
-                <div class="detail-label">PERMISOS</div>
-                <p id="detail-command-permission" class="command-permission"></p>
-            </aside>
+            <div class="command-detail-backdrop" id="command-detail-backdrop" hidden>
+                <section class="command-detail-panel" id="command-detail-panel" role="dialog" aria-modal="true" aria-labelledby="detail-command-name" aria-live="polite">
+                    <button type="button" class="detail-close" id="detail-close" aria-label="Cerrar">×</button>
+                    <div class="detail-topline">AYUDA DEL COMANDO</div>
+                    <h2 id="detail-command-name">Comando</h2>
+                    <p id="detail-command-description"></p>
+                    <div class="detail-label">CÓMO SE USA</div>
+                    <code id="detail-command-usage" class="command-usage"></code>
+                    <div class="detail-label">PERMISOS</div>
+                    <p id="detail-command-permission" class="command-permission"></p>
+                </section>
+            </div>
             <section class="dashboard-main">{{ content|safe }}</section>
         </div>
     {% else %}
@@ -1077,12 +1084,14 @@ BASE_HTML = """
 
 <script>
 (function () {
-    const panel = document.getElementById('command-detail-panel');
-    if (!panel) return;
+    const backdrop = document.getElementById('command-detail-backdrop');
+    if (!backdrop) return;
     const name = document.getElementById('detail-command-name');
     const description = document.getElementById('detail-command-description');
     const usage = document.getElementById('detail-command-usage');
     const permission = document.getElementById('detail-command-permission');
+    const close = document.getElementById('detail-close');
+    function closePanel() { backdrop.hidden = true; document.body.classList.remove('command-modal-open'); }
     document.querySelectorAll('.command-link').forEach(function (link) {
         link.addEventListener('click', function (event) {
             event.preventDefault();
@@ -1090,11 +1099,16 @@ BASE_HTML = """
             description.textContent = link.dataset.commandDescription || 'Sin descripción disponible.';
             usage.textContent = link.dataset.commandUsage || 'Sin ejemplo disponible.';
             permission.textContent = link.dataset.commandPermission || 'Permisos no especificados.';
-            panel.hidden = false;
+            backdrop.hidden = false;
+            document.body.classList.add('command-modal-open');
             document.querySelectorAll('.command-link').forEach(function (item) { item.classList.remove('active'); });
             link.classList.add('active');
+            close.focus();
         });
     });
+    close.addEventListener('click', closePanel);
+    backdrop.addEventListener('click', function (event) { if (event.target === backdrop) closePanel(); });
+    document.addEventListener('keydown', function (event) { if (event.key === 'Escape' && !backdrop.hidden) closePanel(); });
 })();
 </script>
 </body>
