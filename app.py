@@ -648,6 +648,9 @@ def get_dashboard_data(guild_id):
         "ultimas_asistencias": [],
         "ultimas_ausencias": [],
         "justificaciones": [],
+        "attendance_trend": [],
+        "asistencias_ultimos_7": 0,
+        "asistencias_7_anteriores": 0,
         "error": None,
     }
 
@@ -669,6 +672,38 @@ def get_dashboard_data(guild_id):
         data["total_asistencias"] = totals["asistencias"]
         data["total_ausencias"] = totals["ausencias"]
         data["total_justificaciones"] = totals["justificaciones"]
+
+        # Tendencia diaria de los últimos 14 días, incluyendo días sin registros.
+        data["attendance_trend"] = conn.execute(
+            """
+            SELECT
+                dia::date AS fecha,
+                COUNT(a.user_id)::int AS total
+            FROM generate_series(
+                CURRENT_DATE - INTERVAL '13 days',
+                CURRENT_DATE,
+                INTERVAL '1 day'
+            ) AS dia
+            LEFT JOIN asistencias a
+                ON a.guild_id = %s
+               AND a.fecha = dia::date
+            GROUP BY dia
+            ORDER BY dia
+            """,
+            (int(guild_id),),
+        ).fetchall()
+
+        max_daily = max((int(item["total"] or 0) for item in data["attendance_trend"]), default=0)
+        for item in data["attendance_trend"]:
+            item["barra"] = round((int(item["total"] or 0) / max_daily) * 100) if max_daily else 0
+            item["fecha_corta"] = item["fecha"].strftime("%d/%m")
+
+        data["asistencias_ultimos_7"] = sum(
+            int(item["total"] or 0) for item in data["attendance_trend"][-7:]
+        )
+        data["asistencias_7_anteriores"] = sum(
+            int(item["total"] or 0) for item in data["attendance_trend"][:7]
+        )
 
         data["ranking"] = conn.execute(
             """
@@ -1373,6 +1408,32 @@ def dashboard(guild_id):
                 <div class="muted">Justificaciones</div>
                 <div class="number">{{ data.total_justificaciones }}</div>
             </div>
+        </div>
+
+        <div class="grid">
+            <div class="card">
+                <div class="muted">Asistencias últimos 7 días</div>
+                <div class="number">{{ data.asistencias_ultimos_7 }}</div>
+                <p class="muted">Frente a {{ data.asistencias_7_anteriores }} en los 7 días anteriores</p>
+            </div>
+        </div>
+
+        <div class="section card">
+            <h2>Actividad de los últimos 14 días</h2>
+            <p class="muted">Cantidad de asistencias registradas por día.</p>
+            {% if data.attendance_trend %}
+                <div style="display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:8px;align-items:end;min-height:190px;padding:12px 0;">
+                    {% for day in data.attendance_trend %}
+                        <div title="{{ day.fecha }}: {{ day.total }} asistencias" style="display:flex;flex-direction:column;align-items:center;justify-content:end;gap:7px;min-width:0;height:170px;">
+                            <strong style="font-size:12px;">{{ day.total }}</strong>
+                            <div style="width:100%;max-width:34px;height:{{ day.barra }}%;min-height:{{ '3px' if day.total else '2px' }};background:linear-gradient(180deg,#facc15,#a16207);border-radius:7px 7px 3px 3px;"></div>
+                            <span class="muted" style="font-size:10px;white-space:nowrap;transform:rotate(-35deg);">{{ day.fecha_corta }}</span>
+                        </div>
+                    {% endfor %}
+                </div>
+            {% else %}
+                <p class="muted">Todavía no hay datos suficientes para mostrar la actividad.</p>
+            {% endif %}
         </div>
 
         <div class="overview-grid">
