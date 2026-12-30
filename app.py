@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from urllib.parse import urlencode
 
 import requests
+from concurrent.futures import ThreadPoolExecutor
 from cryptography.fernet import Fernet, InvalidToken
 import psycopg
 from psycopg.rows import dict_row
@@ -563,34 +564,41 @@ def get_available_guilds(token=None):
             len(user_guilds),
         )
 
-        available = []
+        administrables = []
         admin_count = 0
 
         for guild in user_guilds:
             is_owner = guild.get("owner", False)
-
             try:
                 permissions = int(guild.get("permissions", "0"))
             except (ValueError, TypeError):
                 permissions = 0
 
-            is_admin = bool(permissions & 0x8)
-
-            if not (is_owner or is_admin):
+            if not (is_owner or bool(permissions & 0x8)):
                 continue
 
             admin_count += 1
             guild_id = str(guild.get("id", ""))
+            if guild_id:
+                administrables.append(guild)
 
-            if not guild_id:
-                continue
+        # Las comprobaciones de presencia del bot son independientes: ejecutarlas
+        # en paralelo evita esperar una petición HTTP completa por cada servidor.
+        with ThreadPoolExecutor(max_workers=min(8, max(1, len(administrables)))) as executor:
+            presencia = list(executor.map(
+                bot_is_in_guild,
+                [str(guild["id"]) for guild in administrables]
+            ))
 
-            if bot_is_in_guild(guild_id):
-                available.append({
-                    "id": guild_id,
-                    "name": guild.get("name", "Servidor sin nombre"),
-                    "icon": guild.get("icon"),
-                })
+        available = [
+            {
+                "id": str(guild["id"]),
+                "name": guild.get("name", "Servidor sin nombre"),
+                "icon": guild.get("icon"),
+            }
+            for guild, instalado in zip(administrables, presencia)
+            if instalado
+        ]
 
         app.logger.info(
             "Servidores administrables: %s. "
@@ -648,38 +656,19 @@ def get_dashboard_data(guild_id):
     try:
         conn = db_connect()
 
-        row = conn.execute(
+        totals = conn.execute(
             """
-            SELECT COUNT(*) AS total
-            FROM asistencias
-            WHERE guild_id = %s
+            SELECT
+                (SELECT COUNT(*) FROM asistencias WHERE guild_id = %s) AS asistencias,
+                (SELECT COUNT(*) FROM ausencias WHERE guild_id = %s) AS ausencias,
+                (SELECT COUNT(*) FROM justificaciones WHERE guild_id = %s) AS justificaciones
             """,
-            (int(guild_id),),
+            (int(guild_id), int(guild_id), int(guild_id)),
         ).fetchone()
 
-        data["total_asistencias"] = row["total"]
-
-        row = conn.execute(
-            """
-            SELECT COUNT(*) AS total
-            FROM ausencias
-            WHERE guild_id = %s
-            """,
-            (int(guild_id),),
-        ).fetchone()
-
-        data["total_ausencias"] = row["total"]
-
-        row = conn.execute(
-            """
-            SELECT COUNT(*) AS total
-            FROM justificaciones
-            WHERE guild_id = %s
-            """,
-            (int(guild_id),),
-        ).fetchone()
-
-        data["total_justificaciones"] = row["total"]
+        data["total_asistencias"] = totals["asistencias"]
+        data["total_ausencias"] = totals["ausencias"]
+        data["total_justificaciones"] = totals["justificaciones"]
 
         data["ranking"] = conn.execute(
             """
