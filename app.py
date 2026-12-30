@@ -155,6 +155,55 @@ BOT_COMMANDS = [
         "permission": "Solo administradores"
     },
     {
+        "name": "horario_asistencia",
+        "category": "Configuración",
+        "description": "Personaliza la hora diaria de apertura y cierre de asistencia según la zona horaria del servidor.",
+        "usage": "/horario_asistencia hora_apertura:08:00 hora_cierre:20:00",
+        "permission": "Solo administradores"
+    },
+    {
+        "name": "ficha_staff",
+        "category": "Gestión del Staff",
+        "description": "Consulta una ficha resumida con asistencias, ausencias, justificaciones y última asistencia. Puedes consultar tu ficha o, como administrador, la de otra persona.",
+        "usage": "/ficha_staff [miembro:@usuario]",
+        "permission": "Staff y administradores"
+    },
+    {
+        "name": "inactividad_staff",
+        "category": "Gestión del Staff",
+        "description": "Muestra miembros con registros históricos que llevan el número indicado de días sin asistencia.",
+        "usage": "/inactividad_staff [dias:7]",
+        "permission": "Solo administradores"
+    },
+    {
+        "name": "evaluar_staff",
+        "category": "Gestión del Staff",
+        "description": "Genera un resumen objetivo de asistencias, ausencias y justificaciones de un miembro durante los últimos 30 días.",
+        "usage": "/evaluar_staff miembro:@usuario",
+        "permission": "Solo administradores"
+    },
+    {
+        "name": "solicitud_staff",
+        "category": "Gestión del Staff",
+        "description": "Permite enviar una solicitud privada a la administración por permiso, cambio de horario, problema o cualquier otro asunto.",
+        "usage": "/solicitud_staff tipo:... detalle:...",
+        "permission": "Miembros con rol Staff"
+    },
+    {
+        "name": "solicitudes_staff",
+        "category": "Gestión del Staff",
+        "description": "Muestra las solicitudes pendientes enviadas por miembros del Staff.",
+        "usage": "/solicitudes_staff",
+        "permission": "Solo administradores"
+    },
+    {
+        "name": "resolver_solicitud",
+        "category": "Gestión del Staff",
+        "description": "Aprueba o rechaza una solicitud pendiente y envía la respuesta por mensaje privado al solicitante.",
+        "usage": "/resolver_solicitud solicitud_id:... decision:Aprobar|Rechazar [respuesta:...]",
+        "permission": "Solo administradores"
+    },
+    {
         "name": "anuncio",
         "category": "Comunidad",
         "description": "Publica un comunicado con título, mensaje, canal, rol opcional e imagen opcional.",
