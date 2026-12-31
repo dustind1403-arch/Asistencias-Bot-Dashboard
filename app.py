@@ -604,9 +604,9 @@ def get_available_guilds(token=None):
                 "id": str(guild["id"]),
                 "name": guild.get("name", "Servidor sin nombre"),
                 "icon": guild.get("icon"),
+                "installed": instalado,
             }
             for guild, instalado in zip(administrables, presencia)
-            if instalado
         ]
 
         app.logger.info(
@@ -1345,7 +1345,7 @@ def index():
 
         <p class="muted">
             Selecciona un servidor para consultar su información.
-            Solo aparecen servidores donde tienes permisos y el bot está instalado.
+            Aparecen los servidores donde tienes permisos de administración. Puedes abrir el panel o añadir el bot.
         </p>
 
         {% if not guilds %}
@@ -1364,12 +1364,19 @@ def index():
                 <div class="server">
                     <h3>{{ guild.name }}</h3>
 
-                    <p class="muted">Servidor conectado</p>
-
-                    <a class="button"
-                       href="{{ url_for('dashboard', guild_id=guild.id) }}">
-                        Abrir Dashboard
-                    </a>
+                    {% if guild.installed %}
+                        <p class="muted">Bot instalado</p>
+                        <a class="button"
+                           href="{{ url_for('dashboard', guild_id=guild.id) }}">
+                            Abrir Dashboard
+                        </a>
+                    {% else %}
+                        <p class="muted">El bot todavía no está instalado</p>
+                        <a class="button"
+                           href="{{ url_for('add_bot', guild_id=guild.id) }}">
+                            Añadir bot a este servidor
+                        </a>
+                    {% endif %}
                 </div>
             {% endfor %}
         </div>
@@ -1377,6 +1384,43 @@ def index():
         user=user,
         guilds=guilds,
     )
+
+
+# ==========================================================
+# AÑADIR EL BOT A UN SERVIDOR
+# ==========================================================
+
+@app.route("/add-bot/<guild_id>")
+def add_bot(guild_id):
+    ensure_auth_table()
+    token = get_oauth_token()
+    if not token:
+        return redirect(url_for("login"))
+
+    # La lista se obtiene de Discord y solo incluye servidores en los que
+    # el usuario es propietario o tiene permiso de Administrador.
+    guild = next(
+        (item for item in get_available_guilds(token) if item["id"] == str(guild_id)),
+        None,
+    )
+    if not guild:
+        return page(
+            "<div class='error'>No tienes permisos de administración en ese servidor.</div>"
+            "<a class='button secondary' href='{{ url_for('index') }}'>Volver a mis servidores</a>",
+            user=get_discord_user(token),
+        ), 403
+
+    if guild.get("installed"):
+        return redirect(url_for("dashboard", guild_id=guild_id))
+
+    params = {
+        "client_id": DISCORD_CLIENT_ID,
+        "permissions": "268520448",
+        "scope": "bot applications.commands",
+        "guild_id": str(guild_id),
+        "disable_guild_select": "true",
+    }
+    return redirect(f"{DISCORD_API}/oauth2/authorize?{urlencode(params)}")
 
 
 # ==========================================================
