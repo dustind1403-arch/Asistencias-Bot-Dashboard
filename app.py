@@ -684,6 +684,17 @@ def get_dashboard_data(guild_id):
         data["total_ausencias"] = totals["ausencias"]
         data["total_justificaciones"] = totals["justificaciones"]
 
+        timezone_row = conn.execute(
+            "SELECT zona_horaria FROM servidores WHERE guild_id = %s",
+            (gid,),
+        ).fetchone()
+        timezone_name = timezone_row["zona_horaria"] if timezone_row and timezone_row["zona_horaria"] else "America/Bogota"
+        try:
+            today = datetime.now(ZoneInfo(timezone_name)).date()
+        except Exception:
+            app.logger.warning("Zona horaria inválida para el servidor %s; se usará America/Bogota.", gid)
+            today = datetime.now(ZoneInfo("America/Bogota")).date()
+
         data["attendance_trend"] = conn.execute(
             """
             WITH registros AS (
@@ -693,15 +704,15 @@ def get_dashboard_data(guild_id):
             )
             SELECT dia::date AS fecha, COUNT(r.user_id)::int AS total
             FROM generate_series(
-                CURRENT_DATE - INTERVAL '13 days',
-                CURRENT_DATE,
+                %s::date - INTERVAL '13 days',
+                %s::date,
                 INTERVAL '1 day'
             ) AS dia
             LEFT JOIN registros r ON r.fecha = dia::date::text
             GROUP BY dia
             ORDER BY dia
             """,
-            (gid, gid),
+            (gid, gid, today.isoformat(), today.isoformat()),
         ).fetchall()
 
         max_daily = max((int(item["total"] or 0) for item in data["attendance_trend"]), default=0)
