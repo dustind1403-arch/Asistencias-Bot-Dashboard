@@ -438,6 +438,9 @@ def get_oauth_token():
                 session.clear()
                 return None
 
+            expires_at = datetime.now(timezone.utc) + timedelta(
+                seconds=max(int(token_data.get("expires_in", 3600) or 3600), 60)
+            )
             save_auth_session(
                 auth_id,
                 "",
