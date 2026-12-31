@@ -1978,6 +1978,95 @@ def logout():
 
 
 # ==========================================================
+# DOCUMENTOS LEGALES PÚBLICOS
+# ==========================================================
+
+LEGAL_STYLE = """
+<style>
+    body { margin:0; padding:32px 18px; background:#111318; color:#f4f4f5;
+           font-family:Arial,sans-serif; line-height:1.65; }
+    main { max-width:860px; margin:0 auto; background:#1b1e25; border:1px solid #30343d;
+           border-radius:16px; padding:32px; }
+    h1,h2 { color:#facc15; line-height:1.25; }
+    a { color:#facc15; }
+    .brand { color:#facc15; font-weight:700; }
+    .updated { color:#a1a1aa; font-size:13px; }
+    @media(max-width:600px) { main { padding:22px 18px; } }
+</style>
+"""
+
+@app.route("/terminos")
+@app.route("/terms")
+def terms_of_service():
+    return render_template_string("""
+    <!doctype html><html lang="es"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Condiciones del Servicio | Asistencias Bot</title>
+    """ + LEGAL_STYLE + """</head><body><main>
+    <p class="brand">ASISTENCIAS BOT</p>
+    <h1>Condiciones del Servicio</h1>
+    <p class="updated">Última actualización: 31 de diciembre de 2026</p>
+    <p>Estas condiciones regulan el uso de Asistencias Bot y de su panel web de configuración (en conjunto, el “Servicio”). Al invitar o utilizar el bot, aceptas estas condiciones.</p>
+    <h2>1. Qué ofrece el Servicio</h2>
+    <p>Asistencias Bot proporciona herramientas para organizar y consultar registros de asistencia, ausencias y justificaciones en servidores de Discord. Las funciones disponibles pueden cambiar, mejorar o dejar de estar disponibles.</p>
+    <h2>2. Uso permitido</h2>
+    <p>Debes utilizar el Servicio de forma lícita y respetuosa, cumplir las normas de Discord y contar con autorización para instalarlo y configurarlo en el servidor correspondiente. No debes intentar acceder a datos o servidores sin permiso, interferir con el funcionamiento del Servicio ni utilizarlo para acosar o perjudicar a otras personas.</p>
+    <h2>3. Responsabilidad de los administradores</h2>
+    <p>Los administradores del servidor son responsables de configurar correctamente los canales, roles, permisos y horarios, y de informar a sus miembros sobre el uso del bot y los registros que se realizan. Los administradores deben evitar registrar información innecesaria o sensible en los campos de justificación.</p>
+    <h2>4. Disponibilidad y cambios</h2>
+    <p>El Servicio se ofrece tal como está y puede experimentar interrupciones por mantenimiento, fallos técnicos o problemas de proveedores externos. No se garantiza disponibilidad ininterrumpida ni que los registros estén libres de errores. Podemos actualizar estas condiciones y las funciones del Servicio.</p>
+    <h2>5. Servicios de terceros</h2>
+    <p>El Servicio depende de Discord y de proveedores de infraestructura y almacenamiento. El uso de Discord también está sujeto a las condiciones y políticas de Discord.</p>
+    <h2>6. Suspensión del uso</h2>
+    <p>Podemos limitar o suspender el acceso cuando sea necesario para proteger el Servicio, sus usuarios o la infraestructura, o ante un uso que incumpla estas condiciones.</p>
+    <h2>7. Contacto</h2>
+    <p>Para consultas sobre estas condiciones, solicita asistencia en el servidor oficial de soporte de Asistencias Bot.</p>
+    <p><a href="/">Volver a Asistencias Bot</a> · <a href="/privacidad">Política de Privacidad</a></p>
+    </main></body></html>
+    """)
+
+
+@app.route("/privacidad")
+@app.route("/privacy")
+@app.route("/privacy-policy")
+def privacy_policy():
+    return render_template_string("""
+    <!doctype html><html lang="es"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Política de Privacidad | Asistencias Bot</title>
+    """ + LEGAL_STYLE + """</head><body><main>
+    <p class="brand">ASISTENCIAS BOT</p>
+    <h1>Política de Privacidad</h1>
+    <p class="updated">Última actualización: 31 de diciembre de 2026</p>
+    <p>Esta política explica qué información procesa Asistencias Bot, para qué se utiliza y qué opciones tienen los usuarios y administradores de servidores.</p>
+    <h2>1. Información que procesamos</h2>
+    <ul>
+      <li><strong>Datos de Discord:</strong> identificadores de usuario y de servidor necesarios para asociar la configuración y los registros al servidor correcto.</li>
+      <li><strong>Registros de asistencia:</strong> marcas de asistencia, fechas, ausencias y justificaciones introducidas mediante las funciones del bot.</li>
+      <li><strong>Configuración del servidor:</strong> canales, roles y zona horaria configurados por sus administradores.</li>
+      <li><strong>Acceso al panel:</strong> cuando inicias sesión con Discord, procesamos los datos de autenticación y los permisos necesarios para mostrar los servidores que puedes administrar. Los tokens de sesión se almacenan cifrados para mantener la sesión.</li>
+      <li><strong>Datos técnicos:</strong> registros de funcionamiento y errores que pueden incluir identificadores de Discord y datos técnicos necesarios para diagnosticar problemas.</li>
+    </ul>
+    <h2>2. Para qué utilizamos la información</h2>
+    <p>Utilizamos esta información para prestar las funciones de asistencia, guardar la configuración por servidor, mostrar historiales y estadísticas, comprobar permisos de administración, mantener la sesión del panel, proteger el Servicio y corregir errores.</p>
+    <h2>3. Almacenamiento y proveedores</h2>
+    <p>La información se almacena en una base de datos PostgreSQL y la aplicación se ejecuta mediante servicios de infraestructura en la nube. Discord proporciona la identidad y los permisos de inicio de sesión. Estos proveedores procesan información conforme a sus propias políticas.</p>
+    <h2>4. Compartición</h2>
+    <p>No vendemos información personal. Los registros de asistencia se utilizan dentro del servidor al que pertenecen y se muestran a través de las funciones autorizadas del bot y del panel. Podemos procesar o divulgar información cuando sea necesario para operar el Servicio, cumplir obligaciones legales o proteger su seguridad.</p>
+    <h2>5. Conservación y control</h2>
+    <p>Conservamos los registros mientras sean necesarios para ofrecer el historial y las funciones del Servicio. Los administradores pueden gestionar el uso del bot en su servidor y solicitar ayuda sobre los registros a través del servidor oficial de soporte de Asistencias Bot. No incluyas datos sensibles en las justificaciones.</p>
+    <h2>6. Seguridad</h2>
+    <p>Aplicamos medidas técnicas destinadas a proteger la información, incluido el cifrado de los tokens de sesión del panel. Ningún sistema conectado a Internet puede garantizar seguridad absoluta.</p>
+    <h2>7. Menores de edad</h2>
+    <p>El Servicio está destinado a comunidades de Discord y no solicita deliberadamente información personal adicional de menores. Los administradores deben utilizarlo de forma responsable y conforme a las normas aplicables.</p>
+    <h2>8. Cambios y contacto</h2>
+    <p>Podemos actualizar esta política cuando cambie el Servicio. Para preguntas o solicitudes relacionadas con la privacidad, contacta al equipo mediante el servidor oficial de soporte de Asistencias Bot.</p>
+    <p><a href="/">Volver a Asistencias Bot</a> · <a href="/terminos">Condiciones del Servicio</a></p>
+    </main></body></html>
+    """)
+
+
+# ==========================================================
 # ESTADO DEL SERVICIO
 # ==========================================================
 
