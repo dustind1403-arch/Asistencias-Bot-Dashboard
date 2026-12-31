@@ -1413,12 +1413,58 @@ def add_bot(guild_id):
     if guild.get("installed"):
         return redirect(url_for("dashboard", guild_id=guild_id))
 
+    # Confirma que el Client ID y el token del bot pertenecen a la misma aplicación.
+    try:
+        bot_identity = requests.get(
+            f"{DISCORD_API}/users/@me",
+            headers={"Authorization": f"Bot {DISCORD_BOT_TOKEN}"},
+            timeout=15,
+        )
+        if bot_identity.status_code != 200:
+            app.logger.error(
+                "No se pudo validar la identidad del bot antes de instalarlo. HTTP=%s",
+                bot_identity.status_code,
+            )
+            return page(
+                "<div class='error'>No se pudo verificar la aplicación del bot. "
+                "Revisa la configuración del bot en Render.</div>"
+                "<a class='button secondary' href='{{ url_for('index') }}'>Volver</a>",
+                user=get_discord_user(token),
+            ), 502
+
+        bot_id = str(bot_identity.json().get("id", ""))
+        if not bot_id or bot_id != str(DISCORD_CLIENT_ID):
+            app.logger.error(
+                "La aplicación del dashboard no coincide con el bot. "
+                "Client ID configurado coincide=%s",
+                bool(bot_id and bot_id == str(DISCORD_CLIENT_ID)),
+            )
+            return page(
+                "<div class='error'>La configuración del dashboard apunta a una "
+                "aplicación distinta del bot activo. El administrador debe corregir "
+                "DISCORD_CLIENT_ID y DISCORD_BOT_TOKEN en Render.</div>"
+                "<a class='button secondary' href='{{ url_for('index') }}'>Volver</a>",
+                user=get_discord_user(token),
+            ), 500
+    except requests.RequestException:
+        app.logger.exception("No se pudo verificar la aplicación del bot.")
+        return "No se pudo conectar con Discord para verificar el bot.", 502
+
+    # Algunas aplicaciones tienen activado «Require OAuth2 Code Grant».
+    # En ese caso Discord vuelve al callback registrado y exige intercambiar el código.
+    install_state = secrets.token_urlsafe(32)
+    session["bot_install_state"] = install_state
+    session["bot_install_guild_id"] = str(guild_id)
+
     params = {
         "client_id": DISCORD_CLIENT_ID,
         "permissions": "268520448",
         "scope": "bot applications.commands",
         "guild_id": str(guild_id),
         "disable_guild_select": "true",
+        "response_type": "code",
+        "redirect_uri": DISCORD_REDIRECT_URI,
+        "state": install_state,
     }
     return redirect(f"{DISCORD_API}/oauth2/authorize?{urlencode(params)}")
 
@@ -1775,12 +1821,71 @@ def callback():
     check_configuration()
 
     received_state = request.args.get("state")
-    expected_state = session.pop("oauth_state", None)
+    code = request.args.get("code")
 
+    # Callback independiente para la instalación del bot cuando Discord exige
+    # OAuth2 Code Grant. No reutiliza ni reemplaza la sesión de inicio de usuario.
+    expected_install_state = session.pop("bot_install_state", None)
+    if expected_install_state and received_state == expected_install_state:
+        guild_id = session.pop("bot_install_guild_id", None)
+        if not code or not guild_id:
+            return "Discord no devolvió los datos necesarios para completar la instalación.", 400
+
+        try:
+            install_response = requests.post(
+                f"{DISCORD_API}/oauth2/token",
+                data={
+                    "client_id": DISCORD_CLIENT_ID,
+                    "client_secret": DISCORD_CLIENT_SECRET,
+                    "grant_type": "authorization_code",
+                    "code": code,
+                    "redirect_uri": DISCORD_REDIRECT_URI,
+                },
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                timeout=20,
+            )
+            if install_response.status_code != 200:
+                app.logger.error(
+                    "Discord rechazó el intercambio del código de instalación. HTTP=%s",
+                    install_response.status_code,
+                )
+                return (
+                    "Discord no pudo completar la instalación del bot. "
+                    "Comprueba que la URL de redirección del portal coincida con "
+                    "DISCORD_REDIRECT_URI en Render.",
+                    400,
+                )
+
+            install_data = install_response.json()
+            installed_guild = install_data.get("guild") or {}
+            installed_guild_id = str(installed_guild.get("id", ""))
+            if installed_guild_id != str(guild_id):
+                app.logger.error(
+                    "Discord devolvió una instalación para un servidor distinto "
+                    "o sin servidor. Esperado=%s Recibido=%s",
+                    guild_id,
+                    installed_guild_id or "vacío",
+                )
+                return (
+                    "Discord no confirmó que el bot se haya añadido al servidor "
+                    "seleccionado. No se marcará como instalado.",
+                    400,
+                )
+
+            _GUILD_CACHE.clear()
+            app.logger.info(
+                "Discord confirmó la instalación del bot en el servidor %s.",
+                guild_id,
+            )
+            return redirect(url_for("dashboard", guild_id=guild_id))
+
+        except requests.RequestException:
+            app.logger.exception("Falló la instalación OAuth del bot.")
+            return "No se pudo conectar con Discord para finalizar la instalación.", 502
+
+    expected_state = session.pop("oauth_state", None)
     if not expected_state or received_state != expected_state:
         return "Error de seguridad: estado OAuth no válido.", 400
-
-    code = request.args.get("code")
 
     if not code:
         return "Discord no devolvió un código de autorización.", 400
