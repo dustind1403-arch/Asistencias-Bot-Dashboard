@@ -221,6 +221,8 @@ def auth_db_connect():
     return psycopg.connect(
         DATABASE_URL,
         connect_timeout=10,
+        options="-c statement_timeout=15000",
+        application_name="asistencias_dashboard_auth",
         row_factory=dict_row,
     )
 
@@ -340,6 +342,8 @@ def db_connect():
     conn = psycopg.connect(
         DATABASE_URL,
         connect_timeout=10,
+        options="-c statement_timeout=20000",
+        application_name="asistencias_dashboard",
         row_factory=dict_row,
     )
 
