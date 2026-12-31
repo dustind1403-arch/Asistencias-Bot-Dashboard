@@ -40,7 +40,7 @@ DISCORD_CLIENT_SECRET = os.getenv("DISCORD_CLIENT_SECRET")
 DISCORD_REDIRECT_URI = os.getenv("DISCORD_REDIRECT_URI")
 DISCORD_BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN")
 
-COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() == "true"
+COOKIE_SECURE = os.getenv("COOKIE_SECURE", "true").lower() == "true"
 
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
@@ -279,7 +279,7 @@ def save_auth_session(auth_id, user_id, access_token, refresh_token, expires_in)
                 (auth_id, discord_user_id, access_token, refresh_token, expires_at)
             VALUES (%s, %s, %s, %s, %s)
             ON CONFLICT (auth_id) DO UPDATE SET
-                discord_user_id = EXCLUDED.discord_user_id,
+                discord_user_id = COALESCE(NULLIF(EXCLUDED.discord_user_id, ''), dashboard_auth_sessions.discord_user_id),
                 access_token = EXCLUDED.access_token,
                 refresh_token = EXCLUDED.refresh_token,
                 expires_at = EXCLUDED.expires_at,
