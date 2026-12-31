@@ -218,13 +218,15 @@ def auth_db_connect():
     """Conexión de escritura limitada a la tabla de sesiones del Dashboard."""
     if not DATABASE_URL:
         raise RuntimeError("DATABASE_URL no está configurada.")
-    return psycopg.connect(
+    conn = psycopg.connect(
         DATABASE_URL,
         connect_timeout=10,
-        options="-c statement_timeout=15000",
         application_name="asistencias_dashboard_auth",
         row_factory=dict_row,
     )
+    # SET LOCAL funciona con PgBouncer y limita cada transacción de escritura.
+    conn.execute("SET LOCAL statement_timeout = '15s'")
+    return conn
 
 
 def encryption_fernet():
@@ -342,13 +344,13 @@ def db_connect():
     conn = psycopg.connect(
         DATABASE_URL,
         connect_timeout=10,
-        options="-c statement_timeout=20000",
         application_name="asistencias_dashboard",
         row_factory=dict_row,
     )
 
-    # El Dashboard solamente puede leer datos.
+    # La transacción se marca primero como solo lectura y luego se limita.
     conn.execute("SET TRANSACTION READ ONLY")
+    conn.execute("SET LOCAL statement_timeout = '20s'")
 
     return conn
 
