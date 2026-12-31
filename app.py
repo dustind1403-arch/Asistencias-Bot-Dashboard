@@ -636,10 +636,9 @@ def get_authorized_guild(guild_id, token=None):
 
 def get_dashboard_data(guild_id):
     """
-    Todas las consultas están filtradas por guild_id.
-    El Dashboard solamente consulta información.
+    Consulta únicamente los registros del servidor autorizado e incluye
+    los registros archivados al restablecer un día.
     """
-
     data = {
         "total_asistencias": 0,
         "total_ausencias": 0,
@@ -655,42 +654,45 @@ def get_dashboard_data(guild_id):
     }
 
     conn = None
-
     try:
         conn = db_connect()
+        gid = int(guild_id)
 
         totals = conn.execute(
             """
             SELECT
-                (SELECT COUNT(*) FROM asistencias WHERE guild_id = %s) AS asistencias,
-                (SELECT COUNT(*) FROM ausencias WHERE guild_id = %s) AS ausencias,
-                (SELECT COUNT(*) FROM justificaciones WHERE guild_id = %s) AS justificaciones
+                (SELECT COUNT(*) FROM asistencias WHERE guild_id = %s)
+                  + (SELECT COUNT(*) FROM archivo_asistencias WHERE guild_id = %s) AS asistencias,
+                (SELECT COUNT(*) FROM ausencias WHERE guild_id = %s)
+                  + (SELECT COUNT(*) FROM archivo_ausencias WHERE guild_id = %s) AS ausencias,
+                (SELECT COUNT(*) FROM justificaciones WHERE guild_id = %s)
+                  + (SELECT COUNT(*) FROM archivo_justificaciones WHERE guild_id = %s) AS justificaciones
             """,
-            (int(guild_id), int(guild_id), int(guild_id)),
+            (gid, gid, gid, gid, gid, gid),
         ).fetchone()
 
         data["total_asistencias"] = totals["asistencias"]
         data["total_ausencias"] = totals["ausencias"]
         data["total_justificaciones"] = totals["justificaciones"]
 
-        # Tendencia diaria de los últimos 14 días, incluyendo días sin registros.
         data["attendance_trend"] = conn.execute(
             """
-            SELECT
-                dia::date AS fecha,
-                COUNT(a.user_id)::int AS total
+            WITH registros AS (
+                SELECT fecha, user_id FROM asistencias WHERE guild_id = %s
+                UNION ALL
+                SELECT fecha, user_id FROM archivo_asistencias WHERE guild_id = %s
+            )
+            SELECT dia::date AS fecha, COUNT(r.user_id)::int AS total
             FROM generate_series(
                 CURRENT_DATE - INTERVAL '13 days',
                 CURRENT_DATE,
                 INTERVAL '1 day'
             ) AS dia
-            LEFT JOIN asistencias a
-                ON a.guild_id = %s
-               AND a.fecha = dia::date
+            LEFT JOIN registros r ON r.fecha = dia::date::text
             GROUP BY dia
             ORDER BY dia
             """,
-            (int(guild_id),),
+            (gid, gid),
         ).fetchall()
 
         max_daily = max((int(item["total"] or 0) for item in data["attendance_trend"]), default=0)
@@ -707,67 +709,64 @@ def get_dashboard_data(guild_id):
 
         data["ranking"] = conn.execute(
             """
-            SELECT
-                user_id,
-                nombre,
-                COUNT(*) AS total
-            FROM asistencias
-            WHERE guild_id = %s
+            WITH registros AS (
+                SELECT user_id, nombre FROM asistencias WHERE guild_id = %s
+                UNION ALL
+                SELECT user_id, nombre FROM archivo_asistencias WHERE guild_id = %s
+            )
+            SELECT user_id, nombre, COUNT(*) AS total
+            FROM registros
             GROUP BY user_id, nombre
             ORDER BY total DESC, nombre ASC
             LIMIT 10
             """,
-            (int(guild_id),),
+            (gid, gid),
         ).fetchall()
 
         data["ultimas_asistencias"] = conn.execute(
             """
-            SELECT
-                fecha,
-                nombre,
-                hora
-            FROM asistencias
-            WHERE guild_id = %s
+            SELECT fecha, nombre, hora FROM (
+                SELECT fecha, nombre, hora FROM asistencias WHERE guild_id = %s
+                UNION ALL
+                SELECT fecha, nombre, hora FROM archivo_asistencias WHERE guild_id = %s
+            ) registros
             ORDER BY fecha DESC, hora DESC
             LIMIT 15
             """,
-            (int(guild_id),),
+            (gid, gid),
         ).fetchall()
 
         data["ultimas_ausencias"] = conn.execute(
             """
-            SELECT
-                fecha,
-                nombre,
-                motivo
-            FROM ausencias
-            WHERE guild_id = %s
+            SELECT fecha, nombre, motivo FROM (
+                SELECT fecha, nombre, motivo FROM ausencias WHERE guild_id = %s
+                UNION ALL
+                SELECT fecha, nombre, motivo FROM archivo_ausencias WHERE guild_id = %s
+            ) registros
             ORDER BY fecha DESC
             LIMIT 15
             """,
-            (int(guild_id),),
+            (gid, gid),
         ).fetchall()
 
         data["justificaciones"] = conn.execute(
             """
-            SELECT
-                fecha,
-                nombre,
-                motivo,
-                estado,
-                creado_en
-            FROM justificaciones
-            WHERE guild_id = %s
+            SELECT fecha, nombre, motivo, estado, creado_en FROM (
+                SELECT fecha, nombre, motivo, estado, creado_en
+                FROM justificaciones WHERE guild_id = %s
+                UNION ALL
+                SELECT fecha, nombre, motivo, estado, creado_en
+                FROM archivo_justificaciones WHERE guild_id = %s
+            ) registros
             ORDER BY creado_en DESC
             LIMIT 15
             """,
-            (int(guild_id),),
+            (gid, gid),
         ).fetchall()
 
     except Exception:
         app.logger.exception("Error consultando Neon")
         data["error"] = "No se pudieron consultar los datos."
-
     finally:
         if conn:
             conn.close()
@@ -775,24 +774,46 @@ def get_dashboard_data(guild_id):
     return data
 
 
-
 def get_history_data(guild_id):
-    """Obtiene todos los registros del servidor, ordenados como el resumen."""
+    """Obtiene registros actuales y archivados, siempre aislados por servidor."""
     data = {"asistencias": [], "ausencias": [], "justificaciones": [], "error": None}
     conn = None
     try:
         conn = db_connect()
-        gid = (int(guild_id),)
+        gid = (int(guild_id), int(guild_id))
         data["asistencias"] = conn.execute(
-            "SELECT fecha, nombre, hora FROM asistencias WHERE guild_id = %s ORDER BY fecha DESC, hora DESC",
+            """
+            SELECT fecha, nombre, hora FROM (
+                SELECT fecha, nombre, hora FROM asistencias WHERE guild_id = %s
+                UNION ALL
+                SELECT fecha, nombre, hora FROM archivo_asistencias WHERE guild_id = %s
+            ) registros
+            ORDER BY fecha DESC, hora DESC
+            """,
             gid,
         ).fetchall()
         data["ausencias"] = conn.execute(
-            "SELECT fecha, nombre, motivo FROM ausencias WHERE guild_id = %s ORDER BY fecha DESC",
+            """
+            SELECT fecha, nombre, motivo FROM (
+                SELECT fecha, nombre, motivo FROM ausencias WHERE guild_id = %s
+                UNION ALL
+                SELECT fecha, nombre, motivo FROM archivo_ausencias WHERE guild_id = %s
+            ) registros
+            ORDER BY fecha DESC
+            """,
             gid,
         ).fetchall()
         data["justificaciones"] = conn.execute(
-            "SELECT fecha, nombre, motivo, estado, creado_en FROM justificaciones WHERE guild_id = %s ORDER BY creado_en DESC",
+            """
+            SELECT fecha, nombre, motivo, estado, creado_en FROM (
+                SELECT fecha, nombre, motivo, estado, creado_en
+                FROM justificaciones WHERE guild_id = %s
+                UNION ALL
+                SELECT fecha, nombre, motivo, estado, creado_en
+                FROM archivo_justificaciones WHERE guild_id = %s
+            ) registros
+            ORDER BY creado_en DESC
+            """,
             gid,
         ).fetchall()
     except Exception:
